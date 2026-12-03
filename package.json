@@ -28,13 +28,13 @@
     "@charkha/db": "workspace:*",
     "@eslint/js": "^9.18.0",
     "@types/node": "^22.10.2",
-    "concurrently": "^9.1.2",
-    "eslint": "^9.18.0",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.16.0",
     "onnxruntime-node": "^1.31.1",
-    "prettier": "^3.9.10",
+    "prettier": "^3.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^5.1.0"
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
   }
 }
