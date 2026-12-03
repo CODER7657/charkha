@@ -12,7 +12,18 @@ import { afterEach, describe, expect, it } from "vitest";
  * installs pnpm with npm, at the version package.json's packageManager names.
  * These tests run that exact expression, so a typo in it fails here rather
  * than in the compose job.
+ *
+ * It lives in scripts/ rather than next to the Dockerfile because
+ * vitest.config.ts only collects tests under packages/, agents/, apps/ and
+ * scripts/.
  * ------------------------------------------------------------------ */
+
+/** True if any instruction (comments ignored, continuations included) runs corepack. */
+const callsCorepack = (text: string): boolean =>
+  text
+    .split(/\r?\n/)
+    .filter((l) => !/^\s*#/.test(l))
+    .some((l) => /\bcorepack\b/.test(l));
 
 const root = path.resolve(import.meta.dirname, "..");
 const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
@@ -53,8 +64,16 @@ afterEach(() => {
 
 describe("Dockerfile", () => {
   it("never calls corepack, which Node 25+ no longer ships", () => {
-    const run = dockerfile.split("\n").filter((l) => /^\s*RUN\b/.test(l));
-    expect(run.some((l) => l.includes("corepack"))).toBe(false);
+    expect(callsCorepack(dockerfile)).toBe(false);
+  });
+
+  it("the corepack check sees a call on a RUN continuation line", () => {
+    expect(
+      callsCorepack("FROM node:26-slim\nRUN set -eux; \\\n  corepack enable\n"),
+    ).toBe(true);
+    expect(
+      callsCorepack("# corepack is gone since Node 25\nRUN npm i -g pnpm\n"),
+    ).toBe(false);
   });
 
   it("uses a slim Debian node image no older than engines.node", () => {
