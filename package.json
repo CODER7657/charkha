@@ -26,7 +26,7 @@
     "@charkha/a2a": "workspace:*",
     "@charkha/core": "workspace:*",
     "@charkha/db": "workspace:*",
-    "@eslint/js": "^9.18.0",
+    "@eslint/js": "^10.0.1",
     "@types/node": "^22.10.2",
     "concurrently": "^10.0.7",
     "eslint": "^10.16.0",
