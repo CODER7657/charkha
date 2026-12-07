@@ -27,7 +27,7 @@
     "@charkha/core": "workspace:*",
     "@charkha/db": "workspace:*",
     "@eslint/js": "^9.18.0",
-    "@types/node": "^22.10.2",
+    "@types/node": "^26.6.11",
     "concurrently": "^10.0.7",
     "eslint": "^10.16.0",
     "onnxruntime-node": "^1.31.1",
