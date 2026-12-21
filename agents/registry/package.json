@@ -17,6 +17,6 @@
     "did-jwt-vc": "^5.0.2",
     "did-resolver": "^4.1.0",
     "key-did-resolver": "^4.0.0",
-    "@noble/curves": "^2.4.0"
+    "@noble/curves": "^2.5.1"
   }
 }
