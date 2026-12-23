@@ -1,36 +1,79 @@
+import type { FeedstockClass } from "./contracts.ts";
+
 /* ------------------------------------------------------------------ *
  * Carbon factors.
  *
  * Every number here MUST carry a `source` string naming where it came
  * from. A judge will ask "where did 2.4 come from" and "we guessed" is a
- * losing answer. If you change a value, change its source with it.
- * The shape follows Puro.earth CORCCHAR's three evidence classes:
- * production evidence, application evidence, chain of custody.
+ * losing answer. If you change a value, change its source with it, and
+ * where a number is our assumption the source string has to say so.
+ *
+ * docs/CARBON-METHOD.md has the formula, a lot worked by hand, which of
+ * these sources were actually read, and what the method leaves out.
  * ------------------------------------------------------------------ */
 
 export type Factor = { value: number; unit: string; source: string };
 
+const IPCC_BIOCHAR = "IPCC 2019 Refinement to the 2006 Guidelines, Vol.4 Ch.2 Appendix 4";
+
 export const FACTORS = {
   /**
-   * tCO2e permanently sequestered per tonne of biochar applied to soil.
+   * The headline factor: tCO2e still locked up after 100 years per dry tonne
+   * of straw biochar made between 450 and 600 C and applied to soil.
    *
-   *   FCorg 0.49 tC/t biochar  x  Fperm 0.80  x  44/12  =  1.437 tCO2e/t
+   *   0.49 tC/t x 0.80 x 44/12 = 1.4373, rounded down
    *
-   * FCorg and Fperm are the IPCC Tier-1 defaults for rice husk/straw
-   * feedstock and medium-temperature pyrolysis (450-600 C).
+   * sequestrationPerTonne() lowers it for a cooler kiln or a mixed feedstock.
    */
   biocharSequestrationPerTonne: {
     value: 1.437,
     unit: "tCO2e / t biochar",
-    source:
-      "IPCC 2019 Refinement to the 2006 Guidelines, Vol.4 Ch.2 Appendix 4, Table 4Ap.1 (FCorg = 0.49 tC/t biochar, rice husks and rice straw, pyrolysis) and Table 4Ap.2 (Fperm = 0.80, medium-temperature pyrolysis 450-600 C), converted by 44/12. Rice-straw class chosen deliberately over the herbaceous class (FCorg 0.65, which would give 1.91) because paddy straw is our primary feedstock and under-crediting the rest is the conservative error.",
+    source: `${IPCC_BIOCHAR}: Table 4Ap.1 (0.49 tC per tonne of dry biochar, rice husks and rice straw, pyrolysis) x Table 4Ap.2 (0.80 remaining after 100 years, 450-600 C) x 44/12. Used for every named straw; other herbaceous residue is 0.65 in the same table, so this under-credits it on purpose.`,
   },
-  /** Mass yield of biochar from dry feedstock via slow pyrolysis. */
+  biocharOrganicCarbon: {
+    value: 0.49,
+    unit: "tC / t dry biochar",
+    source: `${IPCC_BIOCHAR}, Table 4Ap.1: rice husks and rice straw, pyrolysis, 0.49 +/- 41% (95% confidence limit).`,
+  },
+  /** "mixed" does not say what it is, so it gets the lowest pyrolysis value IPCC lists. */
+  biocharOrganicCarbonMixed: {
+    value: 0.35,
+    unit: "tC / t dry biochar",
+    source: `${IPCC_BIOCHAR}, Table 4Ap.1: biosolids, pyrolysis, 0.35 +/- 40%, the lowest pyrolysis value in the table. Applied to "mixed" feedstock because its composition is not recorded.`,
+  },
+  biocharPermanence: {
+    value: 0.8,
+    unit: "fraction of biochar C left after 100 years",
+    source: `${IPCC_BIOCHAR}, Table 4Ap.2: medium temperature pyrolysis (450-600 C), 0.80 +/- 11%. Cropland and grassland mineral soils only. Hotter runs keep 0.80; the 0.89 listed above 600 C is not claimed.`,
+  },
+  biocharPermanenceLowTemp: {
+    value: 0.65,
+    unit: "fraction of biochar C left after 100 years",
+    source: `${IPCC_BIOCHAR}, Table 4Ap.2: low temperature (350-450 C), 0.65 +/- 15%. Used up to and including 450 C.`,
+  },
+  /**
+   * Lot tonnage has no stated moisture basis, and biochar yields are per DRY
+   * tonne, so the tonnage is treated as wet.
+   */
+  feedstockDryFraction: {
+    value: 0.7,
+    unit: "t dry matter / t as received",
+    source:
+      "Assumed 30% moisture (wet basis), because the system does not record moisture. 30% is the wetter of the two corn stover cases in Roberts et al. (2010), Environ. Sci. Technol. 44(2):827-833, p.828 and SI Table S2 (15% and 30%). It is a stand-in for a measured value, not a measurement of Indian straw.",
+  },
+  /** Mass yield of biochar from dry feedstock, used when the output was not weighed. */
   biocharYieldFromFeedstock: {
     value: 0.28,
     unit: "t biochar / t dry feedstock",
     source:
-      "Slow pyrolysis of rice straw at 450-550 C reports biochar yields of roughly 25-35 wt% of dry feedstock; we take 0.28, the low-middle of that range. Park, Lee, Ryu & Park (2014), 'Slow pyrolysis of rice straw: analysis of products properties, carbon and energy yields', Bioresource Technology 155:63-70. Consistent with the biochar-yield regression of Woolf et al. (2014) that IPCC 2019 Refinement Vol.4 Ch.2 App.4 uses to derive FCorg.",
+      "Charkha planning value for slow pyrolysis, set just below the 28.8-29.6 wt% of dry feedstock in Roberts et al. (2010), SI Table S2 (switchgrass, corn stover, yard waste). For rice straw itself see Park, Lee, Ryu & Park (2014), Bioresource Technology 155:63-70, which reports yield on the ash-free organic fraction and so is not directly comparable.",
+  },
+  /** The most biochar a dry tonne is credited for, whatever output is claimed. */
+  maxBiocharYield: {
+    value: 0.35,
+    unit: "t biochar / t dry feedstock",
+    source:
+      "Typical slow pyrolysis product split of 35% char, 35% gas, 30% liquid: Roberts et al. (2010), Environ. Sci. Technol. 44(2):827-833, p.827; also the upper bound of the paper's own char-yield sensitivity range (SI).",
   },
   /**
    * Road freight emission factor, India-specific, well-to-wheel.
@@ -41,24 +84,51 @@ export const FACTORS = {
     value: 0.14,
     unit: "kgCO2e / tonne-km",
     source:
-      "Smart Freight Centre, 'India Default GHG Emission Values v1.0' (complementing GLEC Framework v3.0), road emission intensity table: Medium Commercial Vehicle-2 (GVW 5-12 t, payload 3.5-8 t), diesel, WTW = 0.1400 kgCO2e/tonne-km. India-specific. We do NOT use the lighter 12-20 t HCV figure (0.0902) because baled crop residue fills the truck by volume long before payload, so the per-tonne figure for a smaller truck is the honest one.",
+      "Smart Freight Centre, 'India Default GHG Emission Values v1.0' (complementing GLEC Framework v3.0), road emission intensity table: Medium Commercial Vehicle (GVW 5-12 t, payload 3.5-8 t), diesel, WTW = 0.1400 kgCO2e/tonne-km (carried over; the 2026-12-23 review could not open the PDF to re-check it). We do NOT use the lighter 12-20 t HCV figure (0.0902) because baled crop residue fills the truck by volume long before payload. The publisher's method includes empty running, so it is applied to the loaded distance, not doubled.",
   },
   /**
-   * Process energy debited per tonne of biochar produced. Pyrolysis heat is
-   * self-supplied by the syngas, so this covers auxiliary grid electricity
-   * only (chipping, feeding, off-gas handling).
+   * Process energy debited per tonne of biochar: auxiliary electricity plus
+   * the gas that lights the kiln. Heat after start-up comes from the syngas.
    */
   pyrolysisProcessDebit: {
-    value: 0.045,
+    value: 0.057,
     unit: "tCO2e / t biochar",
     source:
-      "Assumed 55 kWh auxiliary grid electricity per tonne of biochar x 0.82 kgCO2/kWh = 0.045 tCO2e/t. Grid factor: Central Electricity Authority, 'CO2 Baseline Database for the Indian Power Sector' v19 (2022-23), the same factor Smart Freight Centre uses for India. No fuel debit for process heat: slow pyrolysis is energy self-sufficient on its own syngas (Roberts, Gloy, Joseph, Scott & Lehmann (2010), Environ. Sci. Technol. 44(2):827-833). The 55 kWh/t is our stated plant assumption, not a measured figure - it is the one number here we would replace with metered data from a real unit.",
+      "Electricity: 55 kWh/t biochar (our plant assumption, not measured) x 0.823 tCO2/MWh = 45.3 kg. Grid factor: Central Electricity Authority, 'CO2 Baseline Database for the Indian Power Sector' User Guide v19.0, Table S-1, FY 2022-23, excluding renewables; the figure including them is 0.716, so this is the higher one. Start-up gas: 58 MJ/t dry feedstock (Roberts et al. 2010, Environ. Sci. Technol. 44(2):827-833, p.829) / 0.28 yield x 0.056 kgCO2/MJ (methane combustion) = 11.6 kg. Total 56.9 kg, rounded up.",
   },
 } as const satisfies Record<string, Factor>;
 
-/** Transport debit for moving `tonnes` over `km`, in kgCO2e. */
+/** Refuse a number that cannot be a real quantity, before it reaches a credit. */
+const quantity = (name: string, n: number): number => {
+  if (!Number.isFinite(n) || n < 0) throw new RangeError(`invalid input: ${name} must be a finite number >= 0, got ${n}`);
+  return n;
+};
+
+/** Emissions of moving `tonnes` over `km` loaded, in kgCO2e. Empty running is in the factor. */
 export const transportKgCo2e = (tonnes: number, km: number): number =>
-  tonnes * km * FACTORS.roadFreight.value;
+  quantity("tonnes", tonnes) * quantity("km", km) * FACTORS.roadFreight.value;
+
+/** The most biochar a lot can be credited for, from its as-received tonnage. */
+export const maxCreditableBiocharTonnes = (feedstockTonnes: number): number =>
+  quantity("feedstockTonnes", feedstockTonnes) * FACTORS.feedstockDryFraction.value * FACTORS.maxBiocharYield.value;
+
+/** IPCC gives no permanence below this. */
+const MIN_PYROLYSIS_C = 350;
+/** 450 C is in both the low and medium IPCC bands; the lower value wins. */
+const LOW_TEMP_MAX_C = 450;
+
+/** tCO2e locked up per tonne of biochar, for what was pyrolysed and how hot. */
+export const sequestrationPerTonne = (
+  batch: { feedstock?: FeedstockClass; pyrolysisPeakTempC?: number } = {},
+): number => {
+  const t = batch.pyrolysisPeakTempC;
+  if (t !== undefined && !(Number.isFinite(t) && t >= MIN_PYROLYSIS_C))
+    throw new RangeError(`invalid input: no permanence factor for a peak temperature of ${t} C`);
+  const carbon = batch.feedstock === "mixed" ? FACTORS.biocharOrganicCarbonMixed : FACTORS.biocharOrganicCarbon;
+  const permanence =
+    t !== undefined && t <= LOW_TEMP_MAX_C ? FACTORS.biocharPermanenceLowTemp : FACTORS.biocharPermanence;
+  return floorMilli((carbon.value * permanence.value * 44) / 12) / 1000;
+};
 
 export type CreditMath = {
   grossSequestrationTco2e: number;
@@ -70,24 +140,47 @@ export type CreditMath = {
 /**
  * Net credit for one converted lot. Deliberately simple and fully
  * auditable - every term traces to a FACTORS entry.
+ *
+ * `feedstockTonnes` is the as-received weight. The biochar credited is never
+ * more than that weight could have yielded, whatever `biocharTonnes` claims.
+ *
+ * `qualityScore` comes from a colour heuristic. It has no basis as a measure
+ * of carbon content; it is a discount only, and can never raise a credit.
+ *
+ * The result can be negative. The registry refuses to issue in that case.
  */
 export const computeCredit = (args: {
   feedstockTonnes: number;
   biocharTonnes?: number;
   transportKm: number;
   qualityScore: number;
+  feedstock?: FeedstockClass;
+  pyrolysisPeakTempC?: number;
 }): CreditMath => {
-  const biochar = args.biocharTonnes ?? args.feedstockTonnes * FACTORS.biocharYieldFromFeedstock.value;
+  const limit = maxCreditableBiocharTonnes(args.feedstockTonnes);
+  const biochar =
+    args.biocharTonnes === undefined
+      ? args.feedstockTonnes * FACTORS.feedstockDryFraction.value * FACTORS.biocharYieldFromFeedstock.value
+      : Math.min(quantity("biocharTonnes", args.biocharTonnes), limit);
+  if (!Number.isFinite(args.qualityScore))
+    throw new RangeError(`invalid input: qualityScore must be a finite number, got ${args.qualityScore}`);
   const quality = Math.max(0, Math.min(1, args.qualityScore));
-  const gross = biochar * FACTORS.biocharSequestrationPerTonne.value * quality;
-  const transport = transportKgCo2e(args.feedstockTonnes, args.transportKm) / 1000;
-  const process = biochar * FACTORS.pyrolysisProcessDebit.value;
+
+  /* Whole thousandths of a tonne: the credit rounds down and each debit up,
+     so the parts we publish always add up to the net we issue. */
+  const gross = floorMilli(biochar * sequestrationPerTonne(args) * quality);
+  /* Feedstock in, biochar back out to the field over the same distance. */
+  const transport = ceilMilli(transportKgCo2e(args.feedstockTonnes + biochar, args.transportKm) / 1000);
+  const process = ceilMilli(biochar * FACTORS.pyrolysisProcessDebit.value);
   return {
-    grossSequestrationTco2e: round3(gross),
-    transportDebitTco2e: round3(transport),
-    processDebitTco2e: round3(process),
-    netTonnesCo2e: round3(gross - transport - process),
+    grossSequestrationTco2e: gross / 1000,
+    transportDebitTco2e: transport / 1000,
+    processDebitTco2e: process / 1000,
+    netTonnesCo2e: (gross - transport - process) / 1000,
   };
 };
 
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
+/* The 1e-6 keeps 2.874 from becoming 2.873 over a float's last bit; the + 0
+   turns a negative zero into zero. */
+const floorMilli = (n: number) => Math.floor(n * 1000 + 1e-6);
+const ceilMilli = (n: number) => Math.ceil(n * 1000 - 1e-6) + 0;

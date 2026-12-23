@@ -137,7 +137,7 @@ a result would defeat the point of the screen.
 **Screen: Provenance.** Read live from the running services, so it cannot drift
 away from the system it describes.
 
-Every carbon constant with its IPCC citation. The honesty table: what is real,
+Every carbon constant with its source ([the method](CARBON-METHOD.md)). The honesty table: what is real,
 what is partial, what we did not build. The area the satellite feed covers and
 the box we deliberately drop from it.
 

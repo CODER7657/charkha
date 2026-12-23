@@ -57,7 +57,7 @@ export const THRESHOLDS = {
     value: 0.4,
     unit: "t biochar / t feedstock",
     source:
-      "Slow pyrolysis char yield ~35% of dry feedstock (Bridgwater 2012, Table 1); +5 points measurement slack. Expected yield used for credits is FACTORS.biocharYieldFromFeedstock",
+      "Slow pyrolysis char yield ~35% of dry feedstock (Bridgwater 2012, Table 1); +5 points measurement slack. This only decides what is rejected; the registry credits at most FACTORS.feedstockDryFraction x FACTORS.maxBiocharYield",
   },
   /** Browser vs server canary scores may differ by at most this per class. */
   canaryTolerance: {

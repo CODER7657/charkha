@@ -62,7 +62,7 @@ const HONESTY: Array<{ what: string; status: "real" | "partial" | "no"; note: st
   { what: "Char-quality model", status: "partial", note: "A documented colour heuristic, not a trained classifier. It is a triage signal; the methodology checks verify the batch." },
   { what: "Retirement authorisation", status: "partial", note: "Retirement checks a holder field. That is not proven identity - production needs a signed holder presentation." },
   { what: "Message queue", status: "partial", note: "In-memory behind a broker-shaped interface. Designed to sit behind Kafka or NATS; it does not today." },
-  { what: "Carbon factors", status: "partial", note: "Cited to IPCC, not independently audited. The figures below are the ones the maths uses." },
+  { what: "Carbon factors", status: "partial", note: "Carbon content and permanence are IPCC 2019 defaults. The rest come from other published sources or are our own assumptions, and each says which below. Nothing here has been validated by a carbon registry." },
   { what: "Native mobile runtime", status: "no", note: "Deliberately substituted with browser inference - same model file, no toolchain risk." },
   { what: "Third-party security audit", status: "no", note: "We ran our own review and it found a credential-forgery path, which we closed. That is not the same as an external audit." },
 ];
@@ -114,7 +114,7 @@ export const ProvenanceView = () => {
         <section className="pv-card">
           <header>
             <h2>Carbon maths</h2>
-            <span className="muted">every constant, cited</span>
+            <span className="muted">every constant, with its source</span>
           </header>
           <code className="pv-formula">{p?.carbon.formula ?? "…"}</code>
           <dl className="pv-factors">

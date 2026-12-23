@@ -1,5 +1,5 @@
 import type { ResidueLot } from "@charkha/core";
-import { FACTORS, computeCredit } from "@charkha/core";
+import { FACTORS, computeCredit, maxCreditableBiocharTonnes } from "@charkha/core";
 import { msg, type Plan, type Planner } from "./types.ts";
 
 /* ------------------------------------------------------------------ *
@@ -106,13 +106,21 @@ export const planImpactSummary: Planner = (slots): Plan => {
          what this agent is not allowed to grow: there would be two answers to
          "what is this worth" and only one of them would be tested.
       
-         transportKm 0 and quality 1 make this an explicit CEILING, not a
+         The most biochar the registry would credit, transportKm 0 and
+         quality 1 make this an explicit CEILING, not a
          forecast, and the reply key says so. Reporting potential as achieved
          is the easiest way for a carbon system to lie, and it is what an
          incentive scheme would be defrauded with - so credited is reported
          separately and never folded in. */
       const ceiling = (t: number) =>
-        round(computeCredit({ feedstockTonnes: t, transportKm: 0, qualityScore: 1 }).grossSequestrationTco2e);
+        round(
+          computeCredit({
+            feedstockTonnes: t,
+            biocharTonnes: maxCreditableBiocharTonnes(t),
+            transportKm: 0,
+            qualityScore: 1,
+          }).grossSequestrationTco2e,
+        );
 
       return msg("assistant.impact.summary", {
         district: slots.district ?? "",
@@ -121,7 +129,7 @@ export const planImpactSummary: Planner = (slots): Plan => {
         potentialTco2e: ceiling(tonnes),
         creditedLots: credited.length,
         creditedTco2e: ceiling(creditedTonnes),
-        yieldFactor: FACTORS.biocharYieldFromFeedstock.value,
+        yieldFactor: Math.round(maxCreditableBiocharTonnes(1) * 1000) / 1000,
         factor: FACTORS.biocharSequestrationPerTonne.value,
         source: FACTORS.biocharSequestrationPerTonne.source,
       });

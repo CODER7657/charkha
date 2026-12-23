@@ -111,6 +111,36 @@ describe("double counting", () => {
     expect(store.decisions).toHaveLength(1);
   });
 
+  /* The in-memory twin of the race in issueCredit.db.test.ts, which only runs
+     where there is a Postgres: every request passes the pre-check before any
+     of them inserts, so the pre-check must not sit behind a lock. */
+  it("issues once when 10 requests all pass the pre-check together", async () => {
+    const n = 10;
+    let arrived = 0;
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const racing = makeIssueCredit(
+      {
+        ...store,
+        findCreditByEvidenceId: async (evidenceId) => {
+          const found = await store.findCreditByEvidenceId(evidenceId);
+          if (++arrived >= n) open();
+          await gate;
+          return found;
+        },
+      },
+      () => issuer,
+    );
+
+    const results = await Promise.allSettled(Array.from({ length: n }, () => racing(input, ctx)));
+
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    for (const r of results)
+      if (r.status === "rejected") expect(String(r.reason)).toMatch(/already been credited/i);
+    expect(store.credits).toHaveLength(1);
+    expect(store.decisions).toHaveLength(1);
+  }, 2000);
+
   it("names the winning credit once it can read it back", async () => {
     const winner = (await issueCredit(input, ctx)).credit;
 
@@ -176,6 +206,8 @@ describe("the credit itself", () => {
       biocharTonnes: EVIDENCE.batch.outputTonnes,
       transportKm: MATCH.distanceKm,
       qualityScore: ACCEPTED.charQualityScore,
+      feedstock: EVIDENCE.batch.feedstock,
+      pyrolysisPeakTempC: EVIDENCE.batch.pyrolysisPeakTempC,
     });
 
     expect(credit.netTonnesCo2e).toBe(expected.netTonnesCo2e);
@@ -333,5 +365,91 @@ describe("the verdict comes from the database", () => {
     expect(store.decisions).toHaveLength(1);
     expect(store.decisions[0]!.modelHash).toBe(ACCEPTED.modelHash);
     expect(store.decisions[0]!.confidence).toBe(ACCEPTED.confidence);
+  });
+});
+
+/* ------------------------------------------------------------------ *
+ * WHAT A CREDIT MAY BE WORTH. Expected values are worked by hand, not by
+ * calling computeCredit - see docs/CARBON-METHOD.md.
+ * ------------------------------------------------------------------ */
+describe("the size of a credit", () => {
+  const seeded = (batch: Partial<FieldEvidence["batch"]>, match: Partial<Match> = {}, score = 0.88) => {
+    store = memoryStore({
+      matches: [{ ...MATCH, ...match }],
+      evidence: [{ ...EVIDENCE, batch: { ...EVIDENCE.batch, ...batch } }],
+      verifications: [{ ...ACCEPTED, charQualityScore: score }],
+    });
+    issueCredit = makeIssueCredit(store, () => issuer);
+  };
+
+  it("matches the lot worked by hand in the method document", async () => {
+    const { credit } = await issueCredit(input, ctx);
+    expect(credit.netTonnesCo2e).toBe(3.46);
+    expect(credit.breakdown).toEqual({
+      grossSequestrationTco2e: 3.717,
+      transportDebitTco2e: 0.089,
+      processDebitTco2e: 0.168,
+    });
+  });
+
+  it("uses the lower permanence for a cooler kiln", async () => {
+    seeded({ pyrolysisPeakTempC: 400 });
+    // 2.94 x 1.167 x 0.88 = 3.01926
+    expect((await issueCredit(input, ctx)).credit.breakdown.grossSequestrationTco2e).toBe(3.019);
+  });
+
+  it("uses the lowest carbon content when the feedstock is mixed", async () => {
+    seeded({ feedstock: "mixed" });
+    // 2.94 x 1.026 x 0.88 = 2.65447
+    expect((await issueCredit(input, ctx)).credit.breakdown.grossSequestrationTco2e).toBe(2.654);
+  });
+
+  it.each([
+    ["a haul that emits more than the biochar locks", {}, { distanceKm: 5000 }, 0.88],
+    ["a quality score of zero", {}, {}, 0],
+    ["a quality score that is not a number", {}, {}, Number.NaN],
+  ])("issues nothing for %s", async (_name, batch, match, score) => {
+    seeded(batch, match, score);
+    await expect(issueCredit(input, ctx)).rejects.toThrow(/refusing to issue/);
+    expect(store.credits).toHaveLength(0);
+    expect(store.decisions).toHaveLength(0);
+    // The refusal came before a status-list bit was spent.
+    expect(await store.allocateStatusListIndex()).toBe(0);
+  });
+});
+
+describe("one lot cannot yield more biochar than it holds, however many batches", () => {
+  const second = { matchId: "mat_1", evidenceId: "evi_2" };
+  const twoBatches = (first: number, next: number) => {
+    store = memoryStore({
+      matches: [MATCH],
+      evidence: [
+        { ...EVIDENCE, batch: { ...EVIDENCE.batch, outputTonnes: first } },
+        { ...EVIDENCE, evidenceId: "evi_2", imageHash: "c".repeat(64), batch: { ...EVIDENCE.batch, outputTonnes: next } },
+      ],
+      verifications: [ACCEPTED, { ...ACCEPTED, evidenceId: "evi_2" }],
+    });
+    issueCredit = makeIssueCredit(store, () => issuer);
+  };
+
+  it("refuses a second photo of a lot whose whole yield is already credited", async () => {
+    twoBatches(3.2, 3.2);
+    await issueCredit(input, ctx);
+    await expect(issueCredit(second, ctx)).rejects.toThrow(/refusing to issue/);
+    expect(store.credits).toHaveLength(1);
+  });
+
+  it("credits a genuine second batch only up to what is left", async () => {
+    twoBatches(2, 2);
+    await issueCredit(input, ctx);
+    // 2.94 - 2 = 0.94 t left; 0.94 x 1.437 x 0.88 = 1.18869
+    expect((await issueCredit(second, ctx)).credit.breakdown.grossSequestrationTco2e).toBe(1.188);
+  });
+
+  it("holds when both batches are submitted at once", async () => {
+    twoBatches(3.2, 3.2);
+    const results = await Promise.allSettled([issueCredit(input, ctx), issueCredit(second, ctx)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(store.credits).toHaveLength(1);
   });
 });

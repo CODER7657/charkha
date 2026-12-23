@@ -157,7 +157,7 @@ app.get("/api/provenance", async () => {
         source: f.source,
       })),
       formula:
-        "net tCO2e = biochar_t x sequestration_factor x quality - transport_debit - process_debit",
+        "net tCO2e = biochar_t x sequestration_factor x quality - transport_debit - process_debit, where biochar_t is at most feedstock_t x dry_fraction x max_yield",
     },
     model,
     issuer: did,
