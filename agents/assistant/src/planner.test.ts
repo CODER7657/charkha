@@ -107,6 +107,11 @@ describe("reads run immediately", () => {
     expect(Number(out.reply.params["potentialTco2e"])).toBeGreaterThan(
       Number(out.reply.params["creditedTco2e"]),
     );
+    // 20 t x 0.245 t biochar/t x 1.437, and 10 t of it: worked by hand.
+    expect(Number(out.reply.params["potentialTco2e"])).toBeCloseTo(7.04, 1);
+    expect(Number(out.reply.params["creditedTco2e"])).toBeCloseTo(3.52, 1);
+    // The reader can multiply the two factors we print and land on the number.
+    expect(out.reply.params["yieldFactor"]).toBe(0.245);
     // Every number we publish carries a source - rule 7.
     expect(String(out.reply.params["source"])).toMatch(/IPCC/);
   });

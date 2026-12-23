@@ -101,8 +101,11 @@ curl -s -X POST $BASE/api/credits/issue -H 'content-type: application/json' \
   -d '{"matchId":"<matchId>","evidenceId":"<evidenceId>","verification":<exact stored row>}'
 ```
 
-Expect a credit: `netTonnesCo2e` around **4.37**, with the breakdown showing gross,
-transport debit and process debit. Every term traces to a cited factor.
+Expect a credit with a breakdown showing gross, transport debit and process debit.
+The size depends on the lot: biochar is credited up to 0.245 t per tonne of feedstock,
+so a 12 t lot credits at most 2.94 t of the 3.2 t typed in above. A small lot over a
+long haul can net zero or less, and is then refused. Every term traces to a factor in
+[`CARBON-METHOD.md`](CARBON-METHOD.md).
 
 **The refusal worth showing.** Post the same request with `"verdict":"accepted"`
 for evidence the verifier did not accept:

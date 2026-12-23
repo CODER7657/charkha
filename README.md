@@ -15,9 +15,9 @@ locally with `docker compose up -d` ([Quick start](#quick-start)).
 | | |
 |---|---|
 | A2A agents | **4** in the chain (7 skills), each with its own Agent Card and JWT auth, plus **Saathi**, a conversational front door to them |
-| Tests | **754** across 50 files, in CI on every push |
+| Tests | **817** across 51 files, in CI on every push |
 | Ledger at the last public run | **67 records, chain valid** |
-| Carbon factors | **4**, every one cited to IPCC 2019 Refinement |
+| Carbon factors | **10**, each with a source or marked as our assumption. Carbon content and permanence are IPCC 2019 defaults; the rest are not IPCC ([method and what we could not verify](docs/CARBON-METHOD.md)) |
 | Evidence payload | **~699 bytes** — a hash, never an image |
 | Languages | English, हिन्दी, ਪੰਜਾਬੀ, ગુજરાતી |
 | Hosted AI calls | **0** — CI fails the build if one appears |
@@ -110,6 +110,7 @@ live from the services rather than typed by hand.
 | Agent-to-agent auth | **real** — unauthenticated call is refused 401 |
 | One photo → one credit | **real** — unique index on `image_hash`; 5 concurrent claims leave 1 row |
 | Char-quality model | **partial** — a documented colour heuristic, **not a trained classifier** |
+| Carbon credit method | **prototype** — published default factors and our own assumptions, not validated by any carbon registry. Biochar output is self-reported and moisture is assumed, not measured ([method](docs/CARBON-METHOD.md)) |
 | Retirement authorisation | **partial** — checks a holder field, not a signed presentation |
 | Message queue | **partial** — in-memory behind a broker-shaped interface |
 | Blockchain | **not used** — a hash chain gives tamper-evidence without a token or gas |
@@ -153,7 +154,7 @@ Whole stack in containers, as the demo runs it:
 
 ```bash
 docker compose up -d           # db, migrate, 4 agents, Saathi, gateway, caddy
-pnpm verify                    # lint, typecheck, 754 tests, web build
+pnpm verify                    # lint, typecheck, 817 tests, web build
 ```
 
 ## Layout
@@ -167,7 +168,7 @@ pnpm verify                    # lint, typecheck, 754 tests, web build
 | `apps/web` | Five views: Mesh, Operator, Audit, Field, Provenance |
 | `agents/*` | producer, matchmaker, verifier, registry, and assistant (Saathi) |
 | `ml/` | Model contract, training and ONNX export |
-| `docs/` | Deployment runbook and demo runbook |
+| `docs/` | Carbon method, deployment runbook and demo runbook |
 
 Working rules, ownership and the testing bar: [`CLAUDE.md`](CLAUDE.md).
 
