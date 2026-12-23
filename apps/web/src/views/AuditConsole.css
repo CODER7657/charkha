@@ -181,11 +181,18 @@
 .chain li.broken-here .seq::before {
   background: var(--bad);
 }
+/* A grid, not a wrapping flex row.
+   As flex with `margin-left: auto` on the confidence, tamper mode - where the
+   confidence becomes a text box - pushed it onto a line of its own, leaving an
+   orphaned empty input under every record. And because each row sized itself,
+   nothing lined up vertically from one row to the next down a 185-record list.
+   Fixed columns mean the agent badges, the actions and the trailing metadata
+   form actual columns. */
 .chain .row1 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: 92px minmax(120px, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
 }
 .chain .agent {
   font-size: 11px;
@@ -201,7 +208,8 @@
   font-size: 13.5px;
 }
 .chain .confidence {
-  margin-left: auto;
+  /* No margin-left:auto - the grid puts this in its own column now, and the
+     auto margin was what made it wrap in the first place. */
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -242,15 +250,36 @@
   border-bottom: 1px solid var(--line);
   background: #1a1614;
 }
+/* Tamper mode turns every row into two text boxes - on a 185-record ledger
+   that is 370 of them. With a warning-coloured border on each, the whole log
+   read as errors before anyone had touched anything, and the one row that
+   actually mattered was invisible in the noise.
+   So: quiet by default, loud only where someone has actually edited. */
 .chain input.edit {
   background: #101413;
-  border: 1px solid var(--warn);
+  border: 1px solid var(--line);
   color: var(--ink);
   border-radius: 2px;
   font: inherit;
   font-size: 13px;
   padding: 1px 5px;
   min-width: 8ch;
+}
+
+.chain input.edit:hover {
+  border-color: var(--muted);
+}
+
+/* Where the caret is, and where the damage was done. These two are the only
+   places the warning colour belongs. */
+.chain input.edit:focus-visible {
+  border-color: var(--warn);
+  outline: 1px solid var(--warn);
+  outline-offset: 0;
+}
+
+.chain li.row-edited input.edit {
+  border-color: var(--warn);
 }
 .chain .edited {
   color: var(--warn);
@@ -364,4 +393,163 @@
 .audit .thread li.on {
   color: var(--ink);
   border-color: var(--accent);
+}
+
+/* Trace-this-row. The decision log never displayed a task id, so the only
+   thing a reader could paste into the credential panel was a truncated hash,
+   which 404s - that is the /trace/f7654afa%E2%80%A6bc7 in the bug report.
+   This sends the full id and needs no copying at all. */
+.audit .trace-row {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  margin-left: 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.audit .trace-row:hover,
+.audit .trace-row:focus-visible {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+/* ---- Copyable values ---------------------------------------------
+   Reported from the deployed host: "nothing is copyable". Three causes,
+   all fixed here and in the component:
+     - the value lived inside a <button>, which cannot be drag-selected;
+     - only the truncated form was on screen, so even a hand-copy gave the
+       abbreviated id - the /trace/f7654afa…bc7 in the report;
+     - nothing said it was copyable, or whether the copy had worked.
+   ------------------------------------------------------------------ */
+.audit .copyable {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.audit .copy-label {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* A real element with real text in it, so select-and-copy works when the
+   clipboard API does not. */
+.audit .copy-value {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--ink);
+  user-select: all;
+  cursor: text;
+}
+
+.audit .copy-btn {
+  font-family: var(--mono, ui-monospace, monospace);
+  /* 11px is the projector floor, enforced by legibility.test.ts - which
+     caught this at 10px. A control a judge is meant to press has to be
+     readable from the back of the room. */
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  /* Reserve the widest label so the row does not reflow on "copied". */
+  min-width: 7ch;
+  text-align: center;
+}
+
+.audit .copy-btn:hover,
+.audit .copy-btn:focus-visible {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+
+/* State by more than hue: the border moves too, for the projector. */
+.audit .copyable.ok .copy-btn {
+  color: var(--seq);
+  border-color: var(--seq);
+}
+
+.audit .copyable.fail .copy-btn {
+  color: var(--warn);
+  border-color: var(--warn);
+}
+
+
+/* Everything trailing a record: trace, its task id, its confidence. One grid
+   slot, so the columns hold whether or not tamper mode has turned half the
+   row into text boxes. */
+.chain .row1-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* The agent badge sets the first column, so give every badge the same box or
+   the actions beside them will not line up. */
+.chain .agent {
+  display: inline-block;
+  width: 100%;
+  text-align: center;
+  box-sizing: border-box;
+}
+
+/* In tamper mode the action is an input; it must not outgrow its column. */
+.chain .row1 input.edit {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.chain .row1-meta input.edit {
+  width: 7ch;
+}
+
+/* At phone widths the three-column record row cannot fit: measured at 375px,
+   .row1-meta alone reached 497px and ran off the screen. Stack instead - the
+   agent, the action, then the ids underneath. */
+@media (max-width: 680px) {
+  .chain li {
+    grid-template-columns: 34px minmax(0, 1fr);
+    padding: 10px;
+  }
+
+  .chain .row1 {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 6px;
+  }
+
+  .chain .agent {
+    width: auto;
+    justify-self: start;
+  }
+
+  .chain .row1-meta {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .chain .row2 {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+
+  /* The full value is in the title and the copy button; the visible text can
+     shrink rather than push the row off the screen. */
+  .audit .copy-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 16ch;
+  }
 }

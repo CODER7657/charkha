@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { verifyChain, type ChainVerdict, type CreditRecord, type DecisionRecord, type TraceBundle } from "@charkha/core";
 import { api } from "../api.ts";
 import "./AuditConsole.css";
@@ -18,25 +18,119 @@ import "./AuditConsole.css";
 
 const truncate = (hash: string, head = 8) => `${hash.slice(0, head)}...${hash.slice(-4)}`;
 
-/** Click any hash to copy it - judges ask for these. */
-const Hash = ({ value, label }: { value: string; label?: string }) => {
-  const [copied, setCopied] = useState(false);
+/**
+ * Copy a value, and report whether it actually happened.
+ *
+ * The version this replaces was
+ *
+ *   void navigator.clipboard?.writeText(value);
+ *   setCopied(true);
+ *
+ * which claims success unconditionally: `?.` turns a missing clipboard into a
+ * no-op and `void` discards a rejection. Outside a secure context, or with an
+ * unfocused document, the reader got a control that said "copied" and copied
+ * nothing - which is what was reported from the deployed host.
+ *
+ * The two paths are injectable so the logic can be tested without a DOM; this
+ * repo runs vitest in node and adding jsdom for one function is not a trade
+ * worth making. Defaults are read lazily, so importing this module in node
+ * does not touch `navigator` or `document` at all.
+ */
+export type CopyDeps = {
+  /** The async clipboard. Absent outside a secure context. */
+  write?: (value: string) => Promise<void>;
+  /** The synchronous fallback. Works where the async API is refused. */
+  legacy?: (value: string) => boolean;
+};
+
+const domLegacy = (value: string): boolean => {
+  const el = document.createElement("textarea");
+  el.value = value;
+  el.setAttribute("readonly", "");
+  el.style.position = "fixed";
+  el.style.opacity = "0";
+  document.body.appendChild(el);
+  el.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    /* Always, even when execCommand throws - a stray textarea left in the
+       body would be a second bug hiding behind the first. */
+    document.body.removeChild(el);
+  }
+};
+
+export const copyText = async (value: string, deps: CopyDeps = {}): Promise<boolean> => {
+  const write =
+    deps.write ??
+    (typeof navigator !== "undefined" && navigator.clipboard?.writeText
+      ? (v: string) => navigator.clipboard.writeText(v)
+      : undefined);
+  const legacy = deps.legacy ?? (typeof document !== "undefined" ? domLegacy : undefined);
+
+  if (write) {
+    try {
+      await write(value);
+      return true;
+    } catch {
+      /* A refused permission is not a reason to give up. */
+    }
+  }
+  if (legacy) {
+    try {
+      return legacy(value);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+};
+
+/**
+ * A value a judge will want to take away.
+ *
+ * Three things were wrong with what this replaces, all reported from the
+ * deployed host as "nothing is copyable":
+ *
+ *  - it rendered inside a <button>, which cannot be drag-selected, so a failed
+ *    clipboard call left no manual way to get the value out;
+ *  - it displayed a TRUNCATED value, so even a successful hand-selection gave
+ *    the abbreviated form - which is exactly what produced the reported
+ *    /trace/f7654afa%E2%80%A6bc7;
+ *  - nothing said it was copyable, and nothing said whether it had worked.
+ *
+ * Now the full value sits in a selectable element, the control is visible and
+ * labelled, and a failure says "select it" instead of pretending.
+ */
+const Copyable = ({ value, label, short = true }: { value: string; label?: string; short?: boolean }) => {
+  const [state, setState] = useState<"idle" | "ok" | "fail">("idle");
   return (
-    <button
-      type="button"
-      className={copied ? "hash copied" : "hash"}
-      title={`${label ? `${label}: ` : ""}${value}\n(click to copy)`}
-      onClick={() => {
-        void navigator.clipboard?.writeText(value);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1200);
-      }}
-    >
-      {label ? `${label} ` : ""}
-      {truncate(value)}
-    </button>
+    <span className={`copyable ${state}`}>
+      {label ? <span className="copy-label">{label}</span> : null}
+      {/* Selectable, and carrying the FULL value in the title for anyone who
+          copies by hand or hovers to read it. */}
+      <code className="copy-value" title={value}>
+        {short ? truncate(value) : value}
+      </code>
+      <button
+        type="button"
+        className="copy-btn"
+        aria-label={`Copy ${label ?? "value"}: ${value}`}
+        title={`Copy ${value}`}
+        onClick={() => {
+          void copyText(value).then((ok) => {
+            setState(ok ? "ok" : "fail");
+            setTimeout(() => setState("idle"), 1600);
+          });
+        }}
+      >
+        {state === "ok" ? "copied" : state === "fail" ? "select it" : "copy"}
+      </button>
+    </span>
   );
 };
+
+const Hash = ({ value, label }: { value: string; label?: string }) => <Copyable value={value} label={label} />;
 
 type DecodedCredential = { header: unknown; payload: Record<string, unknown> };
 
@@ -85,6 +179,18 @@ export const AuditConsole = () => {
   const [serverSaid, setServerSaid] = useState<boolean | null>(null);
   const [verdict, setVerdict] = useState<ChainVerdict | null>(null);
   const [tamperMode, setTamperMode] = useState(false);
+  /* A decision row can send its task id to the credential panel below.
+     Before this the panel was the only way in and the log showed no task id
+     at all - so the only thing to paste was a TRUNCATED hash copied off the
+     screen, which 404s. The counter forces a re-run when the same row is
+     pressed twice. */
+  const [seed, setSeed] = useState<{ taskId: string; n: number } | null>(null);
+
+  /* Where the chain broke, so we can take the reader there.
+     Verifying a tampered 185-record ledger left the list scrolled at #0 while
+     the break was at seq 40 - the banner said so and the row was nowhere on
+     screen. On stage that is a hunt in front of an audience. */
+  const brokenRowRef = useRef<HTMLLIElement | null>(null);
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -150,6 +256,17 @@ export const AuditConsole = () => {
 
   const brokenAt = verdict && !verdict.valid ? verdict.brokenAtSeq : null;
 
+  /* Take the reader to the break, AFTER React has committed.
+     The first attempt did this inside the verify handler with a
+     requestAnimationFrame - which runs before the commit, so the ref was still
+     null and the list stayed at #0 with the break 3000px below. Measured on
+     the deployed host; the fix is an effect, because an effect is the thing
+     that runs once the element with the ref actually exists. */
+  useEffect(() => {
+    if (brokenAt === null) return;
+    brokenRowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [brokenAt]);
+
   const banner = !verdict
     ? { className: "unknown", stamp: "NOT VERIFIED HERE", detail: serverSaid === null ? "" : `the server reports ${serverSaid ? "valid" : "BROKEN"} - do not take its word for it` }
     : verdict.valid
@@ -203,9 +320,15 @@ export const AuditConsole = () => {
             {chain.map((rec) => (
               <li
                 key={rec.seq}
-                className={
-                  brokenAt === rec.seq ? "broken-here" : brokenAt !== null && rec.seq > brokenAt ? "after-break" : ""
-                }
+                /* row-edited scopes the warning colour to the row someone
+                   actually changed - see the note in the stylesheet. */
+                ref={brokenAt === rec.seq ? brokenRowRef : undefined}
+                className={[
+                  brokenAt === rec.seq ? "broken-here" : brokenAt !== null && rec.seq > brokenAt ? "after-break" : "",
+                  edited.has(rec.seq) ? "row-edited" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               >
                 <span className="seq">#{rec.seq}</span>
                 <div>
@@ -222,19 +345,38 @@ export const AuditConsole = () => {
                       <span className="action">{rec.action}</span>
                     )}
                     {edited.has(rec.seq) ? <span className="edited">edited</span> : null}
-                    <span className="confidence">
-                      {tamperMode ? (
-                        <input
-                          className="edit"
-                          value={rec.confidence ?? ""}
-                          aria-label={`confidence for record ${rec.seq}`}
-                          onChange={(e) => tamper(rec.seq, "confidence", e.target.value)}
-                        />
-                      ) : rec.confidence === null ? (
-                        "no confidence"
-                      ) : (
-                        `confidence ${rec.confidence.toFixed(2)}`
-                      )}
+                    {/* One grid slot for everything trailing a record. These
+                        used to be loose flex children with margin-left:auto on
+                        the confidence, so in tamper mode - where the confidence
+                        becomes a text box - it wrapped onto a line of its own,
+                        and nothing lined up between rows. */}
+                    <span className="row1-meta">
+                      {/* The log never showed a task id, so the only thing a
+                          reader could paste into the panel below was a
+                          truncated hash, which 404s. This sends the full id. */}
+                      <button
+                        type="button"
+                        className="trace-row"
+                        title={`Trace ${rec.taskId}`}
+                        onClick={() => setSeed({ taskId: rec.taskId, n: Date.now() })}
+                      >
+                        trace
+                      </button>
+                      <Copyable value={rec.taskId} label="task" />
+                      <span className="confidence">
+                        {tamperMode ? (
+                          <input
+                            className="edit"
+                            value={rec.confidence ?? ""}
+                            aria-label={`confidence for record ${rec.seq}`}
+                            onChange={(e) => tamper(rec.seq, "confidence", e.target.value)}
+                          />
+                        ) : rec.confidence === null ? (
+                          "no confidence"
+                        ) : (
+                          `confidence ${rec.confidence.toFixed(2)}`
+                        )}
+                      </span>
                     </span>
                   </div>
                   <div className="row2">
@@ -255,10 +397,34 @@ export const AuditConsole = () => {
           </ul>
         </section>
 
-        <CredentialPanel />
+        <CredentialPanel seed={seed} />
       </div>
     </div>
   );
+};
+
+/**
+ * Why a trace lookup failed, in words a reader can act on.
+ *
+ * It used to render the raw failure - `/trace/f7654afa%E2%80%A6bc7 -> HTTP 404`
+ * - which names the symptom and none of the three real causes:
+ *
+ *  1. a truncated id copied off the screen. The decision log abbreviates every
+ *     hash, so the obvious thing to paste is exactly the thing that cannot work.
+ *  2. a task id from a READ. listLots and listUnits never call appendDecision,
+ *     so a Saathi hop shows a perfectly real task id that the ledger has never
+ *     heard of. Nothing said so.
+ *  3. a genuinely unknown id.
+ *
+ * The shape of the id tells us which, so say which.
+ */
+export const explainTraceFailure = (id: string, err: unknown): string => {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (!/404/.test(raw)) return raw;
+  if (/[.…]{2,}|…/.test(id)) {
+    return "That looks like a shortened id copied off the screen. Press Trace on a decision row instead - it sends the full id.";
+  }
+  return "No decisions were recorded against that task id. Reads - listing lots, listing units, most Saathi answers - do not write to the ledger, so their task ids cannot be traced. Press Trace on a row in the decision log.";
 };
 
 /* ------------------------------------------------------------------ *
@@ -266,7 +432,8 @@ export const AuditConsole = () => {
  * signature against the issuer DID resolved in this browser.
  * ------------------------------------------------------------------ */
 
-const CredentialPanel = () => {
+const CredentialPanel = ({ seed }: { seed: { taskId: string; n: number } | null }) => {
+  const panelRef = useRef<HTMLElement | null>(null);
   const [taskId, setTaskId] = useState("");
   const [trace, setTrace] = useState<TraceBundle | null>(null);
   const [err, setErr] = useState("");
@@ -285,20 +452,34 @@ const CredentialPanel = () => {
     }
   }, [credit]);
 
-  const lookup = async () => {
+  const lookup = useCallback(async (explicit?: string) => {
+    const id = (explicit ?? taskId).trim();
+    if (!id) return;
     setBusy(true);
     setErr("");
     setCheck({ state: "idle" });
     setListCheck({ state: "idle" });
     try {
-      setTrace((await api.trace(taskId.trim())) as TraceBundle);
+      setTrace((await api.trace(id)) as TraceBundle);
     } catch (e) {
       setTrace(null);
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(explainTraceFailure(id, e));
     } finally {
       setBusy(false);
     }
-  };
+  }, [taskId]);
+
+  /* A Trace button on a decision row seeds this panel. Re-runs on the counter
+     so pressing the same row twice works. */
+  useEffect(() => {
+    if (!seed) return;
+    setTaskId(seed.taskId);
+    void lookup(seed.taskId);
+    panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    /* Deliberately only `seed`. `lookup` is recreated on every keystroke in
+       the box, so depending on it would re-run the trace while someone is
+       still typing - and `seed` carries its own counter for repeats. */
+  }, [seed]);
 
   /* Really verifies: resolve the issuer's did:key locally, check the
      signature over the JWT. Nothing here trusts our own database. */
@@ -412,7 +593,7 @@ const CredentialPanel = () => {
     ?.credentialStatus;
 
   return (
-    <section className="card">
+    <section className="card" ref={panelRef}>
       <header>
         <h2>Credential</h2>
         {credit ? <span className={`pill ${credit.status}`}>{credit.status}</span> : null}

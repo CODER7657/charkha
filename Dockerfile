@@ -5,14 +5,17 @@
 # actually ran inference - at the worst possible moment. The image is a little
 # larger; that is a trade worth making for the component the whole pitch rests
 # on.
-FROM node:22-slim
-
-RUN corepack enable
+FROM node:26-slim
 
 WORKDIR /app
 
 # Manifests first so a dependency-only change reuses the install layer.
 COPY pnpm-workspace.yaml package.json ./
+
+# Node 25 stopped bundling corepack, so `corepack enable` exits 127 on this
+# image. Install the exact pnpm that package.json's packageManager names, read
+# from the file so the two cannot drift apart.
+RUN npm install -g "pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1].split("+")[0]')"
 COPY packages/core/package.json ./packages/core/
 COPY packages/a2a/package.json ./packages/a2a/
 COPY packages/db/package.json ./packages/db/

@@ -82,6 +82,30 @@ describe("framing one route", () => {
 });
 
 describe("framing every route", () => {
+  it("returns the exact extent of just the supplied routes", () => {
+    expect(allRouteBounds([
+      { from: [30.9, 74.6], to: [31.2, 75.1] },
+      { from: [29.4, 76.9], to: [29.7, 77.2] },
+    ])).toEqual([[29.4, 74.6], [31.2, 77.2]]);
+  });
+
+  it("pads a short route to the minimum span around its midpoint", () => {
+    const [[south, west], [north, east]] = allRouteBounds([
+      { from: [30, 75], to: [30.01, 75.01] },
+    ])!;
+    expect(north - south).toBeCloseTo(0.02);
+    expect(east - west).toBeCloseTo(0.02);
+    expect((north + south) / 2).toBeCloseTo(30.005);
+    expect((east + west) / 2).toBeCloseTo(75.005);
+  });
+
+  it("ignores a NaN endpoint while retaining the usable endpoints", () => {
+    expect(allRouteBounds([
+      { from: [Number.NaN, 75], to: [30, 75] },
+      { from: [31, 76], to: [31, 76.5] },
+    ])).toEqual([[30, 75], [31, 76.5]]);
+  });
+
   const lines = [
     { from: AMRITSAR, to: LUDHIANA },
     { from: MADURAI, to: [10.8, 78.7] as LatLng },

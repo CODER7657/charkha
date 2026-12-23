@@ -24,3 +24,13 @@ minimumReleaseAgeExclude:
 # of failing the whole install. We would rather find out at runtime than lose
 # the build at 3am.
 strictDepBuilds: false
+
+# Transitive versions with open advisories, held at the first fixed release
+# until the parents (eslint, @fastify/static, drizzle-kit via @esbuild-kit)
+# move on their own. Drop an entry once `pnpm why` shows the parent already
+# resolves a fixed version.
+overrides:
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
+  minimatch@>=11.0.0 <11.0.8: ^11.0.8
+  glob@>=13.0.5 <14.0.6: ^14.0.6
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0

@@ -1,6 +1,6 @@
 # Charkha
 
-**Waste-to-Carbon-Value Chain Tracker** — HackOut'26, Circular Carbon Ecosystem.
+**Crop-residue fire to retirable carbon credit, traced end to end with one task id.**
 
 Crop residue that would otherwise be burned is detected from satellite, routed to a
 nearby conversion unit, verified in the field from a phone, and issued as a retirable
@@ -9,19 +9,23 @@ W3C Verifiable Credential. **One task id threads the whole chain.**
 Detection is a solved problem. This is what happens *after* detection — and whether
 anyone can check that it happened.
 
-**Live:** <https://charkha-hashhawks.centralindia.cloudapp.azure.com>
+**Status:** the earlier Azure deployment has been shut down. The whole stack runs
+locally with `docker compose up -d` ([Quick start](#quick-start)).
 
 | | |
 |---|---|
-| A2A agents | **4**, 7 skills, each with its own Agent Card and JWT auth |
-| Tests | **344** across 28 files, 0 skipped |
-| Production ledger | **67 records, chain valid** |
+| A2A agents | **4** in the chain (7 skills), each with its own Agent Card and JWT auth, plus **Saathi**, a conversational front door to them |
+| Tests | **754** across 50 files, in CI on every push |
+| Ledger at the last public run | **67 records, chain valid** |
 | Carbon factors | **4**, every one cited to IPCC 2019 Refinement |
 | Evidence payload | **~699 bytes** — a hash, never an image |
 | Languages | English, हिन्दी, ਪੰਜਾਬੀ, ગુજરાતી |
 | Hosted AI calls | **0** — CI fails the build if one appears |
 
 ---
+
+
+**New here?** [Who uses which screen, and in what order](docs/WHO-DOES-WHAT.md) — including the one question everybody asks first: how to get a match id.
 
 ## The chain
 
@@ -44,6 +48,22 @@ flowchart LR
 Every dotted line is one `appendDecision()` — exactly one row per meaningful decision,
 append-only, `SHA256(prevHash + canonicalJson(body))`. Edit any row and the chain
 breaks at that row and every row after it.
+
+## Saathi: a way in for the people the chain serves
+
+Three of the four users the problem names (municipalities, waste generators, facility
+operators) have no screen of their own. Saathi lets them type one sentence, in English,
+Hindi, Punjabi or Gujarati, and get an answer. It resolves the intent, plans which
+**existing** skills answer it, calls them over A2A with the same bearer token and task
+lifecycle as any agent, and shows the hops it made. It owns no business logic, so every
+guard in the chain still applies; anything that changes state (declaring waste, retiring
+a credit) is **proposed and needs an explicit confirmation**, never performed from a
+sentence alone.
+
+It is a front door, not a fifth link: `/api/saathi` on the gateway, the Saathi view in the
+web app, and its own service in `docker-compose.yml`, but deliberately outside
+`/api/health`, so the chain's health means the same thing it did before. Code and
+205 tests: [`agents/assistant/`](agents/assistant).
 
 ## Architecture
 
@@ -75,7 +95,7 @@ photo and can still prove you ran its exact model on it.
 
 ## What is real, and what is not
 
-Stated plainly, because an overclaim a judge finds costs more than a limitation we
+Stated plainly, because an overclaim a reviewer finds costs more than a limitation we
 volunteer. The running system says the same thing on its **Provenance** screen, read
 live from the services rather than typed by hand.
 
@@ -104,13 +124,13 @@ Nothing here needs our cooperation:
 - **A credential** — decode the JWT, verify it against the issuer DID. Resolved locally;
   our database is never asked to vouch for itself.
 - **Revocation** — read the bit your credential names in the published status list:
-  [`/status/credits`](https://charkha-hashhawks.centralindia.cloudapp.azure.com/status/credits)
+  `GET /status/credits` on the gateway.
 - **The photo never leaving** — open Field with the network tab recording. ~699 bytes, no image.
 - **That it is really A2A** — point the official [A2A Inspector](https://github.com/a2aproject/a2a-inspector)
   at any agent. Not our code validating our own claim.
 
 ```bash
-pnpm e2e https://charkha-hashhawks.centralindia.cloudapp.azure.com
+pnpm e2e                       # defaults to the local gateway, http://127.0.0.1:4000
 ```
 
 Walks all 15 stages — detection, match, inference, verdict, credit, double-issuance
@@ -132,8 +152,8 @@ quietly reaches a VPS. Free FIRMS key: <https://firms.modaps.eosdis.nasa.gov/api
 Whole stack in containers, as the demo runs it:
 
 ```bash
-docker compose up -d           # db, migrate, 4 agents, gateway, caddy
-pnpm verify                    # lint, typecheck, 344 tests, web build
+docker compose up -d           # db, migrate, 4 agents, Saathi, gateway, caddy
+pnpm verify                    # lint, typecheck, 754 tests, web build
 ```
 
 ## Layout
@@ -145,13 +165,15 @@ pnpm verify                    # lint, typecheck, 344 tests, web build
 | `packages/db` | Drizzle schema and the append-only ledger |
 | `apps/gateway` | Single-origin API, trace assembly, serves the SPA |
 | `apps/web` | Five views: Mesh, Operator, Audit, Field, Provenance |
-| `agents/*` | producer, matchmaker, verifier, registry |
+| `agents/*` | producer, matchmaker, verifier, registry, and assistant (Saathi) |
 | `ml/` | Model contract, training and ONNX export |
 | `docs/` | Deployment runbook and demo runbook |
 
 Working rules, ownership and the testing bar: [`CLAUDE.md`](CLAUDE.md).
 
 ---
+
+## Authors
 
 Built by **HashHawks** — [@CODER7657](https://github.com/CODER7657),
 [@harshpansuriya71-sudo](https://github.com/harshpansuriya71-sudo),
